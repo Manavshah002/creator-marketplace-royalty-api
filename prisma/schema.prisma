@@ -1,0 +1,121 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  CREATOR
+  BUYER
+  ADMIN
+}
+
+enum AssetStatus {
+  DRAFT
+  PROCESSING
+  PUBLISHED
+  FAILED
+}
+
+enum LedgerSide {
+  DEBIT
+  CREDIT
+}
+
+model User {
+  id            String         @id @default(uuid()) @db.Uuid
+  email         String         @unique
+  passwordHash  String
+  role          Role
+  createdAt     DateTime       @default(now())
+  wallet        Wallet?
+  refreshTokens RefreshToken[]
+  createdAssets Asset[]        @relation("AssetCreator")
+  ownedAssets   Asset[]        @relation("AssetOwner")
+  purchases     Order[]        @relation("OrderBuyer")
+  sales         Order[]        @relation("OrderSeller")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  tokenHash String    @unique
+  userId    String    @db.Uuid
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model Wallet {
+  id        String        @id @default(uuid()) @db.Uuid
+  userId    String?       @unique @db.Uuid
+  balance   BigInt        @default(0)
+  isPlatform Boolean      @default(false)
+  createdAt DateTime      @default(now())
+  user      User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entries   LedgerEntry[]
+
+  @@index([isPlatform])
+}
+
+model Asset {
+  id          String      @id @default(uuid()) @db.Uuid
+  creatorId   String      @db.Uuid
+  ownerId     String      @db.Uuid
+  title       String
+  description String
+  priceCents  BigInt
+  royaltyBps  Int         @default(0)
+  status      AssetStatus @default(DRAFT)
+  isListed    Boolean     @default(false)
+  s3Key       String      @unique
+  previewKey  String?     @unique
+  mimeType    String
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  creator     User        @relation("AssetCreator", fields: [creatorId], references: [id])
+  owner       User        @relation("AssetOwner", fields: [ownerId], references: [id])
+  orders      Order[]
+
+  @@index([status, createdAt])
+  @@index([creatorId])
+  @@index([ownerId])
+}
+
+model Order {
+  id             String        @id @default(uuid()) @db.Uuid
+  assetId        String        @db.Uuid
+  buyerId        String        @db.Uuid
+  sellerId       String        @db.Uuid
+  amountCents    BigInt
+  platformFeeCents BigInt
+  royaltyCents   BigInt
+  idempotencyKey String        @unique
+  createdAt      DateTime      @default(now())
+  asset          Asset         @relation(fields: [assetId], references: [id])
+  buyer          User          @relation("OrderBuyer", fields: [buyerId], references: [id])
+  seller         User          @relation("OrderSeller", fields: [sellerId], references: [id])
+  entries        LedgerEntry[]
+
+  @@index([assetId, createdAt])
+  @@index([buyerId, createdAt])
+}
+
+model LedgerEntry {
+  id            String     @id @default(uuid()) @db.Uuid
+  orderId       String     @db.Uuid
+  walletId      String     @db.Uuid
+  side          LedgerSide
+  amountCents   BigInt
+  createdAt     DateTime   @default(now())
+  order         Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  wallet        Wallet     @relation(fields: [walletId], references: [id])
+
+  @@index([orderId])
+  @@index([walletId, createdAt])
+}
